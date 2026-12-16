@@ -12,6 +12,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (v='') => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateISO = (d) => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
 const today = () => dateISO(new Date());
+const todaySP = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const isTodayVisible = (x) => x.entered_on===todaySP() && !x.today_cleared_at;
 const yesterday = () => { const d=new Date(); d.setDate(d.getDate()-1); return dateISO(d); };
 const discordId = (v='') => String(v).match(/\d{17,20}/)?.[0] || '';
 const hasAdmin = () => state.userRoles.some(x => x.app_roles?.can_admin);
@@ -41,15 +43,15 @@ function dashboardView() {
  return `<div class="shell"><header class="topbar"><div class="brand compact">MALTA RP <b>INICIANTES RETORNO</b></div><div class="top-actions"><span class="live"><i></i> SISTEMA ONLINE</span><span class="user">${esc(state.session.user.email || state.session.user.user_metadata?.full_name || 'Equipe')}</span>${admin?'<button id="adminOpen" class="btn tiny red">Administração</button>':''}<button id="logout" class="btn tiny ghost">Sair</button></div></header>
  <main class="content"><div class="page-head"><div><div class="eyebrow">PAINEL DE ACOMPANHAMENTO</div><h1>Iniciantes do Dia</h1><p class="muted">Quem completou o login e não retornou no dia seguinte.</p></div><div class="head-right"><span class="sync"><i></i>${esc(state.apiStatus)}</span><button id="sync" class="btn ghost tiny">↻ Atualizar</button></div></div>
  ${msg.active && msg.text?`<div class="return-banner"><strong>MALTA RP <span>INICIANTES RETORNO</span></strong><p>${esc(msg.text)}</p></div>`:''}
- <nav class="tabs"><button data-tab="today" class="${state.tab==='today'?'active':''}">Entraram hoje <b>${state.entrants.filter(x=>x.entered_on===today()).length}</b></button><button data-tab="yesterday" class="${state.tab==='yesterday'?'active':''}">Entraram ontem <b>${state.entrants.filter(x=>x.entered_on===yesterday()&&!x.returned_next_day).length}</b></button><button data-tab="returned" class="${state.tab==='returned'?'active':''}">Retenção da virada</button><button data-tab="all" class="${state.tab==='all'?'active':''}">Histórico</button></nav>
- <section class="toolbar"><input id="search" placeholder="⌕ Buscar por ID, nome ou Discord" value="${esc(state.search)}"/><span class="result-count">${records.length} registro(s)</span></section>
+ <nav class="tabs"><button data-tab="today" class="${state.tab==='today'?'active':''}">Entraram hoje <b>${state.entrants.filter(isTodayVisible).length}</b></button><button data-tab="yesterday" class="${state.tab==='yesterday'?'active':''}">Entraram ontem <b>${state.entrants.filter(x=>x.entered_on===yesterday()&&!x.returned_next_day).length}</b></button><button data-tab="returned" class="${state.tab==='returned'?'active':''}">Retenção da virada</button><button data-tab="all" class="${state.tab==='all'?'active':''}">Histórico</button></nav>
+ <section class="toolbar"><input id="search" placeholder="⌕ Buscar por ID, nome ou Discord" value="${esc(state.search)}"/><span class="result-count">${records.length} registro(s)</span>${admin&&state.tab==='today'?`<button id="clearTodayOpen" class="btn tiny red clear-today" ${records.length?'':'disabled'}>LIMPAR ENTRARAM HOJE</button>`:''}</section>
  <section class="table-card"><div class="table-scroll"><table><thead><tr><th>ID</th><th>Nome</th><th>Cidade</th><th>Primeiro acesso</th><th>Último logout</th><th>Tempo jogado ontem</th><th>Dia seguinte</th><th>Spawn</th><th>Organização</th><th>Ações</th></tr></thead><tbody>${records.map(rowView).join('') || `<tr><td colspan="10" class="empty">Nenhum registro encontrado para este filtro.</td></tr>`}</tbody></table></div></section>
  <div class="footnote">Dados atualizados ${new Date().toLocaleString('pt-BR')} · Acesso restrito à equipe autorizada.</div></main>
- ${admin?adminView():''}</div>`;
+ ${admin?adminView():''}${admin?clearTodayModal():''}</div>`;
 }
 function filteredRecords(){
  let a=[...state.entrants].sort((x,y)=>(y.first_access||'').localeCompare(x.first_access||''));
- if(state.tab==='today') a=a.filter(x=>x.entered_on===today());
+ if(state.tab==='today') a=a.filter(isTodayVisible);
  if(state.tab==='yesterday') a=a.filter(x=>x.entered_on===yesterday()&&!x.returned_next_day);
  if(state.tab==='returned') a=a.filter(x=>x.returned_next_day);
  const q=state.search.toLowerCase().trim(); if(q) a=a.filter(x=>[x.player_name,x.player_id,x.discord_id,x.organization].join(' ').toLowerCase().includes(q));
@@ -77,8 +79,27 @@ function bindDashboard(){
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render();});
  $('#search').oninput=e=>{state.search=e.target.value;const body=document.querySelector('tbody');body.innerHTML=filteredRecords().map(rowView).join('')||'<tr><td colspan="10" class="empty">Nenhum registro encontrado.</td></tr>';bindRowActions();};
  bindRowActions();
+ bindClearToday();
  document.querySelectorAll('[data-atab]').forEach(b=>b.onclick=()=>{state.adminTab=b.dataset.atab;render();$('#adminModal').classList.remove('hidden');});
  bindAdmin();
+}
+function clearTodayModal(){
+ return `<div class="modal-backdrop hidden" id="clearTodayModal" role="dialog" aria-modal="true" aria-labelledby="clearTodayTitle"><section class="confirm-panel"><div class="eyebrow">AÇÃO ADMINISTRATIVA</div><h2 id="clearTodayTitle">Limpar Entraram hoje</h2><p>Deseja realmente limpar os registros exibidos em Entraram hoje?</p><p class="muted small">Nenhum registro será excluído. Eles continuarão disponíveis na aba Histórico e a operação ficará registrada com seu usuário, data e hora (America/Sao_Paulo).</p><div id="clearTodayMsg" class="message" role="status"></div><div class="confirm-actions"><button id="clearTodayCancel" class="btn tiny ghost">Cancelar</button><button id="clearTodayConfirm" class="btn tiny red">Confirmar limpeza</button></div></section></div>`;
+}
+function bindClearToday(){
+ const modal=$('#clearTodayModal'); if(!modal) return;
+ const close=()=>modal.classList.add('hidden');
+ $('#clearTodayOpen')?.addEventListener('click',()=>{$('#clearTodayMsg').textContent='';modal.classList.remove('hidden');$('#clearTodayCancel').focus();});
+ $('#clearTodayCancel').onclick=close;
+ modal.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+ $('#clearTodayConfirm').onclick=async()=>{
+  const btn=$('#clearTodayConfirm'); btn.disabled=true; btn.textContent='Limpando…';
+  const {data,error}=await supabase.rpc('admin_clear_today');
+  if(error){btn.disabled=false;btn.textContent='Confirmar limpeza';$('#clearTodayMsg').textContent='Não foi possível limpar: '+error.message;return;}
+  const r=Array.isArray(data)?data[0]:data;
+  state.apiStatus=`Entraram hoje limpo · ${r?.records_count??0} registro(s) arquivado(s)`;
+  await loadData(false);
+ };
 }
 function bindRowActions(){document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{const d=discordId(b.dataset.copy);if(d){await navigator.clipboard.writeText(`<@${d}>`);b.textContent='✓';}});}
 function bindAdmin(){

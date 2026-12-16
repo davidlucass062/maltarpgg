@@ -23,6 +23,7 @@ Aplicação web para Netlify + Supabase. Interface inspirada nas referências en
 4. Se necessário, confirme o e-mail.
 5. No Supabase SQL Editor, remova os comentários do bloco PROMOÇÃO DO ADMIN INICIAL no final de `supabase/schema.sql` e execute-o.
 6. Execute também `supabase/admin_helpers.sql` no SQL Editor para habilitar a atribuição de cargos pelo painel.
+7. Execute `supabase/migrations/20261216_limpar_entraram_hoje.sql` para habilitar o botão **LIMPAR ENTRARAM HOJE** (arquivamento lógico, sem exclusão de dados; auditoria em `entrant_today_clears`).
 7. Saia e entre novamente. O usuário terá o cargo Diretor WallStreet.
 
 **Importante:** não coloque senha em arquivos do projeto, variáveis `VITE_*`, SQL, Git ou no Netlify. Se uma senha real foi compartilhada em conversa, troque-a e defina uma nova diretamente no fluxo seguro do Supabase Auth. O projeto não contém nem reutiliza a senha informada na solicitação.
