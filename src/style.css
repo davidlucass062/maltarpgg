@@ -10,3 +10,5 @@
 .confirm-panel h2{font-size:20px;margin:10px 0}
 .confirm-panel p{font-size:14px;line-height:1.6;margin:0 0 10px}
 .confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+
+.link-btn{display:block;width:100%;margin-top:14px;background:none;border:0;color:var(--muted);font:12px Manrope;cursor:pointer;text-align:center}.link-btn b{color:#ef6666}.link-btn:hover b{text-decoration:underline}.login-card input[hidden]{display:none}
