@@ -29,11 +29,39 @@ function render() {
   bindDashboard();
 }
 function loginView() {
- return `<main class="login-wrap"><section class="login-card"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><div class="eyebrow">GESTÃO OPERACIONAL</div><h1>Bem-vindo de volta</h1><p class="muted">Entre para acompanhar os iniciantes e retornos da cidade.</p><button class="btn discord" id="discord">◉ Continuar com Discord</button><button class="btn google" id="google">G Continuar com Google</button><div class="or"><span>ou entre com e-mail</span></div><form id="emailForm"><input type="email" id="email" placeholder="Seu e-mail" required/><input type="password" id="password" placeholder="Sua senha" required minlength="8"/><button class="btn primary" type="submit">Entrar</button></form><div class="small muted">A autenticação é protegida pelo Supabase.</div><div id="loginMsg" class="message"></div></section></main>`;
+ return `<main class="login-wrap"><section class="login-card"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><div class="eyebrow">GESTÃO OPERACIONAL</div><h1>Bem-vindo de volta</h1><p class="muted">Entre para acompanhar os iniciantes e retornos da cidade.</p><button class="btn discord" id="discord">◉ Continuar com Discord</button><button class="btn google" id="google">G Continuar com Google</button><div class="or"><span>ou entre com e-mail</span></div><form id="emailForm"><input type="email" id="email" placeholder="Seu e-mail" autocomplete="email" required/><input type="password" id="password" placeholder="Sua senha" autocomplete="current-password" required minlength="8"/><input type="password" id="passwordConfirm" placeholder="Confirme a senha" autocomplete="new-password" minlength="8" hidden/><button class="btn primary" type="submit" id="emailSubmit">Entrar</button></form><button type="button" class="link-btn" id="toggleMode">Não tem conta? <b>Criar conta</b></button><div class="small muted">A autenticação é protegida pelo Supabase.</div><div id="loginMsg" class="message"></div></section></main>`;
 }
 function bindLogin() {
  $('#discord').onclick=()=>oauth('discord'); $('#google').onclick=()=>oauth('google');
- $('#emailForm').onsubmit=async e=>{e.preventDefault(); const {error}=await supabase.auth.signInWithPassword({email:$('#email').value,password:$('#password').value}); $('#loginMsg').textContent=error?.message || 'Login realizado.';};
+ let signupMode=false;
+ const msg=$('#loginMsg'), confirmInput=$('#passwordConfirm');
+ $('#toggleMode').onclick=()=>{
+  signupMode=!signupMode;
+  confirmInput.hidden=!signupMode; confirmInput.required=signupMode; confirmInput.value='';
+  $('#password').autocomplete=signupMode?'new-password':'current-password';
+  $('.login-card h1').textContent=signupMode?'Criar conta':'Bem-vindo de volta';
+  $('.login-card h1 + .muted').textContent=signupMode?'Cadastre seu e-mail para acessar o sistema. Um administrador libera seu cargo depois.':'Entre para acompanhar os iniciantes e retornos da cidade.';
+  $('#emailSubmit').textContent=signupMode?'Criar conta':'Entrar';
+  $('#toggleMode').innerHTML=signupMode?'Já tem conta? <b>Entrar</b>':'Não tem conta? <b>Criar conta</b>';
+  msg.textContent='';
+ };
+ $('#emailForm').onsubmit=async e=>{
+  e.preventDefault();
+  const email=$('#email').value.trim(), password=$('#password').value, submit=$('#emailSubmit');
+  if(signupMode && password!==confirmInput.value){msg.textContent='As senhas não coincidem.';return;}
+  submit.disabled=true; msg.textContent='';
+  try{
+   if(signupMode){
+    const {data,error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:location.origin}});
+    if(error) msg.textContent=error.message;
+    else if(!data.session) msg.textContent='Conta criada. Confira seu e-mail para confirmar o cadastro e depois entre.';
+    else msg.textContent='Conta criada com sucesso.';
+   } else {
+    const {error}=await supabase.auth.signInWithPassword({email,password});
+    msg.textContent=error?.message || 'Login realizado.';
+   }
+  } finally { submit.disabled=false; }
+ };
 }
 async function oauth(provider){const {error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo:location.origin}}); if(error) alert(error.message);}
 async function logout(){await supabase.auth.signOut(); state.session=null;state.userRoles=[];render();}
