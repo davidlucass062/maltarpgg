@@ -8,13 +8,16 @@ const env = import.meta.env;
 const supabaseUrl = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || '';
 const supabaseKey = env.VITE_SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || env.SUPABASE_PUBLISHABLE_KEY || '';
 const apiDefault = env.VITE_API_URL || 'http://api.santagroup.com.br:4030';
-const configuredEmailConfirmationRedirect = env.VITE_EMAIL_CONFIRMATION_URL || (env.DEV && env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL) || '';
-const emailConfirmationRedirect = configuredEmailConfirmationRedirect && !/(?:localhost|127\.0\.0\.1)/i.test(configuredEmailConfirmationRedirect)
- ? configuredEmailConfirmationRedirect
- : 'https://maltarpgg-git-main-maltav2.vercel.app/';
-const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+const emailConfirmationRedirect = env.DEV && env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL
+ ? env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL
+ : env.VITE_EMAIL_CONFIRMATION_URL || `${window.location.origin}/auth/confirm`;
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey, {
+ auth:{detectSessionInUrl:true, persistSession:true, autoRefreshToken:true}
+}) : null;
+const resendCooldownMs = 60_000;
+let resendCountdown;
 
-const state = { session:null, profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null };
+const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null };
 const $ = (s) => document.querySelector(s);
 const esc = (v='') => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateISO = (d) => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
@@ -29,50 +32,104 @@ const roleColor = (r) => r?.app_roles?.color || '#a1a1aa';
 
 function render() {
   const app=$('#app');
+  if(!state.emailConfirmation)clearInterval(resendCountdown);
   if (!supabase) { app.innerHTML = `<section class="setup"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><h1>Configure a conexão</h1><p>Adicione <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code> nas variáveis de ambiente e publique novamente.</p><p>O arquivo <code>.env.example</code> mostra o formato.</p></section>`; return; }
   if (state.emailConfirmation) { app.innerHTML=emailConfirmationView(); bindEmailConfirmation(); return; }
   if (!state.session) { app.innerHTML=loginView(); bindLogin(); return; }
+  if (!state.authVerified || (state.session.user.email && !isEmailConfirmed(state.session.user))) {
+   state.emailConfirmation={status:'sent',email:state.session.user.email||''};
+   app.innerHTML=emailConfirmationView(); bindEmailConfirmation(); return;
+  }
   if (!canView()) { app.innerHTML=`<section class="setup"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><h1>Acesso aguardando liberação</h1><p>Conta autenticada: ${esc(state.session.user.email || 'Discord')}</p><p>Solicite ao Diretor WallStreet que atribua um cargo à sua conta.</p><button id="logout" class="btn ghost">Sair</button></section>`; $('#logout').onclick=logout; return; }
   app.innerHTML=dashboardView();
   bindDashboard();
 }
 function loginView() {
- return `<main class="login-wrap"><section class="login-card"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><div class="eyebrow">GESTÃO OPERACIONAL</div><h1>Bem-vindo de volta</h1><p class="muted">Entre para acompanhar os iniciantes e retornos da cidade.</p><form id="emailForm"><input type="email" id="email" placeholder="Seu e-mail" autocomplete="email" aria-label="Seu e-mail" required/><input type="password" id="password" placeholder="Sua senha" autocomplete="current-password" aria-label="Sua senha" required minlength="8"/><input type="password" id="passwordConfirm" placeholder="Confirme a senha" autocomplete="new-password" aria-label="Confirme a senha" minlength="8" hidden/><button class="btn primary" type="submit" id="emailSubmit">Entrar</button></form><button type="button" class="link-btn" id="toggleMode">Não tem conta? <b>Criar conta</b></button><div class="small muted">A autenticação é protegida pelo Supabase.</div><div id="loginMsg" class="message" role="status" aria-live="polite"></div></section></main>`;
+ return `<main class="auth-screen"><section class="auth-card" aria-labelledby="authTitle"><header class="auth-header"><div class="auth-brand"><span class="auth-brand-mark" aria-hidden="true">M</span><span class="auth-brand-name">MALTA RP<small>INICIANTES RETORNO</small></span></div><span class="auth-secure"><i aria-hidden="true"></i> ÁREA RESTRITA</span></header><div class="auth-intro"><div class="auth-kicker">GESTÃO OPERACIONAL</div><h1 id="authTitle">Bem-vindo de volta</h1><p class="muted">Entre para acompanhar os iniciantes e retornos da cidade.</p></div><form id="emailForm" class="auth-form"><label for="email">E-mail</label><input type="email" id="email" placeholder="voce@exemplo.com" autocomplete="email" required/><label for="password">Senha</label><input type="password" id="password" placeholder="Sua senha" autocomplete="current-password" required minlength="8"/><label for="passwordConfirm" id="passwordConfirmLabel" hidden>Confirme sua senha</label><input type="password" id="passwordConfirm" placeholder="Confirme sua senha" autocomplete="new-password" minlength="8" hidden/><button class="btn primary auth-submit" type="submit" id="emailSubmit">Entrar</button></form><button type="button" class="auth-toggle" id="toggleMode">Não tem conta? <b>Criar conta</b></button><p class="auth-footnote">Autenticação protegida pelo Supabase</p><div id="loginMsg" class="auth-message" role="status" aria-live="polite">${esc(state.authMessage)}</div></section></main>`;
 }
 function emailConfirmationView() {
  const confirmation=state.emailConfirmation;
  const status=confirmation.status;
  const content={
-  sent:{eyebrow:'CONFIRMAÇÃO DE CADASTRO',title:'Confira seu e-mail',description:'Enviamos um link seguro para confirmar seu endereço e concluir o cadastro.'},
-  verifying:{eyebrow:'VALIDAÇÃO SEGURA',title:'Confirmando seu e-mail',description:'Estamos verificando o link. Isso leva só um instante.'},
-  success:{eyebrow:'CADASTRO VALIDADO',title:'E-mail confirmado',description:'Seu endereço foi confirmado. Agora você já pode continuar para o sistema Malta RP.'},
-  error:{eyebrow:'LINK NÃO VALIDADO',title:'Este link expirou ou já foi usado',description:'Peça um novo link para confirmar seu cadastro e liberar o acesso.'}
- }[status];
- const canResend=status==='sent'||status==='error';
- const icon=status==='verifying'?'<span class="confirmation-spinner"></span>':status==='success'?'✓':status==='error'?'!':'@';
- return `<main class="email-confirmation-wrap"><section class="email-confirmation-card" aria-labelledby="confirmationTitle"><div class="confirmation-topline"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><span class="confirmation-badge">ACESSO SEGURO</span></div><div class="confirmation-mark ${status==='success'?'is-success':status==='error'?'is-error':''}" aria-hidden="true">${icon}</div><div class="eyebrow">${content.eyebrow}</div><h1 id="confirmationTitle">${content.title}</h1><p class="confirmation-description">${content.description}</p>${confirmation.email?`<div class="confirmation-address"><span>ENDEREÇO DE E-MAIL</span><strong>${esc(confirmation.email)}</strong></div>`:''}${status==='success'?`<div class="confirmation-next"><span>PRÓXIMO PASSO</span><p>Entre no sistema. Se sua conta ainda não tiver um cargo, um administrador precisará liberar o acesso.</p></div><button type="button" class="btn primary confirmation-action" id="confirmationContinue">Continuar para Malta RP</button>`:''}${status==='verifying'?'<p class="confirmation-progress" role="status" aria-live="polite">Validando seu link de confirmação…</p>':''}${canResend?`<form id="confirmationResendForm" class="confirmation-resend"><label for="confirmationEmail">E-mail para confirmação</label><input id="confirmationEmail" type="email" value="${esc(confirmation.email||'')}" autocomplete="email" required/><button type="submit" class="btn primary confirmation-action" id="resendConfirmation">${status==='sent'?'Reenviar link':'Enviar novo link'}</button><button type="button" class="link-btn" id="confirmationBack">Voltar ao acesso</button></form>`:''}<div id="confirmationMsg" class="message" role="status" aria-live="polite">${esc(confirmation.message||'')}</div><p class="confirmation-footnote">Se a mensagem não aparecer, confira também a pasta de spam.</p></section></main>`;
+  sent:{eyebrow:'CONFIRMAÇÃO DE CADASTRO',title:'Confirme seu e-mail',description:'Enviamos um link seguro para confirmar seu endereço e liberar o acesso.'},
+  verifying:{eyebrow:'VALIDAÇÃO SEGURA',title:'Confirmando seu e-mail',description:'Estamos validando a resposta do Supabase. Isso leva só um instante.'},
+  success:{eyebrow:'CADASTRO VALIDADO',title:'E-mail confirmado!',description:'Seu endereço foi confirmado pelo Supabase. Você já pode continuar para o painel.'},
+  expired:{eyebrow:'LINK EXPIRADO',title:'Link expirado',description:'Este link expirou ou já foi utilizado. Solicite um novo para confirmar seu endereço.'},
+  error:{eyebrow:'NÃO FOI POSSÍVEL CONFIRMAR',title:'A confirmação não foi concluída',description:'O Supabase não validou este link. Você pode solicitar outro ou voltar ao login.'}
+ }[status]||{eyebrow:'CONFIRMAÇÃO DE CADASTRO',title:'Confirme seu e-mail',description:'Verifique sua caixa de entrada para concluir o cadastro.'};
+ const canResend=['sent','expired','error'].includes(status);
+ const remainingSeconds=Math.max(0,Math.ceil(((confirmation.retryAt||0)-Date.now())/1000));
+ const icon=status==='verifying'?'<span class="confirmation-spinner"></span>':status==='success'?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>':status==='expired'||status==='error'?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3l-7.5-13.1a2 2 0 0 0-3.4 0Z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
+ const markClass=status==='success'?'is-success':status==='expired'||status==='error'?'is-error':'';
+ return `<main class="auth-screen"><section class="auth-card confirmation-card" aria-labelledby="confirmationTitle"><header class="auth-header"><div class="auth-brand"><span class="auth-brand-mark" aria-hidden="true">M</span><span class="auth-brand-name">MALTA RP<small>INICIANTES RETORNO</small></span></div><span class="auth-secure"><i aria-hidden="true"></i> ACESSO PROTEGIDO</span></header><div class="confirmation-mark auth-state-mark ${markClass}" aria-hidden="true">${icon}</div><div class="auth-kicker">${content.eyebrow}</div><h1 id="confirmationTitle">${content.title}</h1><p class="confirmation-description">${content.description}</p>${confirmation.email?`<div class="confirmation-address"><span>ENDEREÇO DE E-MAIL</span><strong>${esc(confirmation.email)}</strong></div>`:''}${status==='success'?`<div class="confirmation-next"><span>PRÓXIMO PASSO</span><p>Entre no painel. Se sua conta ainda não tiver um cargo, um administrador precisará liberar o acesso.</p></div><button type="button" class="btn primary confirmation-action" id="confirmationContinue">Continuar para o painel</button>`:''}${status==='verifying'?'<p class="confirmation-progress" role="status" aria-live="polite">Validando seu link de confirmação…</p>':''}${canResend?`<form id="confirmationResendForm" class="auth-form confirmation-resend"><label for="confirmationEmail">E-mail para confirmação</label><input id="confirmationEmail" type="email" value="${esc(confirmation.email||'')}" autocomplete="email" required/><button type="submit" class="btn primary confirmation-action" id="resendConfirmation" ${remainingSeconds?'disabled':''}>${remainingSeconds?`Reenviar em ${remainingSeconds}s`:status==='sent'?'Reenviar confirmação':'Solicitar novo link'}</button><button type="button" class="auth-toggle confirmation-back" id="confirmationBack">Voltar ao login</button></form>`:''}<div id="confirmationMsg" class="auth-message" role="status" aria-live="polite">${esc(confirmation.message||'')}</div><p class="auth-footnote confirmation-footnote">Se não encontrar a mensagem, confira também a pasta de spam.</p></section></main>`;
 }
 function bindEmailConfirmation() {
+ clearInterval(resendCountdown);
  $('#confirmationContinue')?.addEventListener('click',()=>{state.emailConfirmation=null;render();});
- $('#confirmationBack')?.addEventListener('click',()=>{state.emailConfirmation=null;render();});
+ $('#confirmationBack')?.addEventListener('click',async()=>{
+  if(state.session&&!state.authVerified)await supabase.auth.signOut();
+  state.session=null;state.authVerified=false;state.userRoles=[];state.emailConfirmation=null;render();
+ });
+ const resendButton=$('#resendConfirmation');
+ if(resendButton&&state.emailConfirmation.retryAt){
+  resendCountdown=setInterval(()=>{
+   if(!state.emailConfirmation){clearInterval(resendCountdown);return;}
+   const remaining=Math.max(0,Math.ceil((state.emailConfirmation.retryAt-Date.now())/1000));
+   resendButton.disabled=remaining>0;
+   resendButton.textContent=remaining?`Reenviar em ${remaining}s`:state.emailConfirmation.status==='sent'?'Reenviar confirmação':'Solicitar novo link';
+   if(!remaining)clearInterval(resendCountdown);
+  },1000);
+ }
  $('#confirmationResendForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
   const email=$('#confirmationEmail').value.trim(), button=$('#resendConfirmation');
+  if(!email||button.disabled)return;
   button.disabled=true; button.textContent='Enviando…';
-  const {error}=await supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:emailConfirmationRedirect}});
-  state.emailConfirmation=error
-   ?{status:'error',email,message:authErrorMessage(error,'resend')}
-   :{status:'sent',email,message:'Enviamos um novo link. Confira sua caixa de entrada.'};
+  try{
+   const {error}=await supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:emailConfirmationRedirect}});
+   state.emailConfirmation=error
+    ?{status:'error',email,message:authErrorMessage(error,'resend'),retryAt:Date.now()+resendCooldownMs}
+    :{status:'sent',email,message:'Se houver um cadastro pendente para este endereço, um novo link será enviado.',retryAt:Date.now()+resendCooldownMs};
+  }catch{
+   state.emailConfirmation={status:'error',email,message:'Não foi possível conectar ao serviço de autenticação. Tente novamente em instantes.',retryAt:Date.now()+resendCooldownMs};
+  }
   render();
  });
 }
 function authErrorMessage(error,context) {
- if(context==='login'&&error?.code==='email_not_confirmed')return 'Confirme seu e-mail pelo link enviado antes de entrar.';
- if(error?.status===429||error?.code==='over_email_send_rate_limit')return 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente.';
- if(context==='resend')return 'Não foi possível reenviar agora. Confira o endereço e tente novamente em alguns minutos.';
- if(context==='signup')return 'Não foi possível concluir o cadastro agora. Confira os dados e tente novamente.';
- if(error?.code==='invalid_credentials'||error?.code==='invalid_login_credentials'||error?.status===400)return 'E-mail ou senha inválidos.';
+ const code=error?.code||error?.name||'';
+ if(code==='email_not_confirmed')return 'Confirme seu e-mail pelo link enviado antes de entrar.';
+ if(error?.status===429||code==='over_email_send_rate_limit'||code==='too_many_requests')return 'Muitas tentativas em pouco tempo. Aguarde antes de tentar novamente.';
+ if(code==='weak_password'||code==='password_too_short')return 'Escolha uma senha mais forte e tente novamente.';
+ if(code==='email_address_invalid')return 'Confira se o endereço de e-mail está correto.';
+ if(context==='resend')return 'Não foi possível reenviar agora. Aguarde um pouco, confira o endereço e tente novamente.';
+ if(code==='invalid_credentials'||code==='invalid_login_credentials')return 'E-mail ou senha inválidos.';
+ if(context==='signup')return 'Não foi possível concluir o cadastro. Confira os dados e tente novamente.';
  return 'Não foi possível concluir o acesso agora. Tente novamente.';
+}
+let sessionActivation;
+function isEmailConfirmed(user){return Boolean(user?.email_confirmed_at||user?.confirmed_at);}
+async function acceptSession(session){
+ if(state.authVerified&&state.session?.access_token===session?.access_token)return true;
+ if(sessionActivation)return sessionActivation;
+ sessionActivation=(async()=>{
+  const {data,error}=await supabase.auth.getUser();
+  if(error||!data?.user){state.session=null;state.authVerified=false;state.userRoles=[];state.authMessage='Não foi possível validar sua sessão com o Supabase. Entre novamente.';render();return false;}
+  const user=data.user;
+  state.session={...session,user};
+  if(user.email&&!isEmailConfirmed(user)){
+   state.authVerified=false;
+   state.emailConfirmation={status:'sent',email:user.email,retryAt:Date.now()+resendCooldownMs,message:'Confirme seu endereço antes de acessar o painel.'};
+   render();
+   return false;
+  }
+  state.authVerified=true;state.authMessage='';
+  if(state.emailConfirmation?.status==='verifying')state.emailConfirmation={status:'success',email:user.email||''};
+  else state.emailConfirmation=null;
+  await loadData();
+  return true;
+ })();
+ try{return await sessionActivation;}finally{sessionActivation=null;}
 }
 function bindLogin() {
  let signupMode=false;
@@ -80,32 +137,40 @@ function bindLogin() {
  $('#toggleMode').onclick=()=>{
   signupMode=!signupMode;
   confirmInput.hidden=!signupMode; confirmInput.required=signupMode; confirmInput.value='';
+  $('#passwordConfirmLabel').hidden=!signupMode;
   $('#password').autocomplete=signupMode?'new-password':'current-password';
-  $('.login-card h1').textContent=signupMode?'Criar conta':'Bem-vindo de volta';
-  $('.login-card h1 + .muted').textContent=signupMode?'Cadastre seu e-mail para acessar o sistema. Um administrador libera seu cargo depois.':'Entre para acompanhar os iniciantes e retornos da cidade.';
+  $('.auth-card h1').textContent=signupMode?'Criar conta':'Bem-vindo de volta';
+  $('.auth-intro h1 + .muted').textContent=signupMode?'Cadastre seu e-mail para acessar o sistema. Um administrador libera seu cargo depois.':'Entre para acompanhar os iniciantes e retornos da cidade.';
   $('#emailSubmit').textContent=signupMode?'Criar conta':'Entrar';
   $('#toggleMode').innerHTML=signupMode?'Já tem conta? <b>Entrar</b>':'Não tem conta? <b>Criar conta</b>';
-  msg.textContent='';
+  msg.textContent='';state.authMessage='';
  };
  $('#emailForm').onsubmit=async e=>{
   e.preventDefault();
   const email=$('#email').value.trim(), password=$('#password').value, submit=$('#emailSubmit');
   if(signupMode && password!==confirmInput.value){msg.textContent='As senhas não coincidem.';return;}
-  submit.disabled=true; msg.textContent='';
+  const toggle=$('#toggleMode');
+  submit.disabled=true;toggle.disabled=true;submit.textContent=signupMode?'Criando conta…':'Entrando…';msg.textContent='';state.authMessage='';
   try{
    if(signupMode){
     const {data,error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:emailConfirmationRedirect}});
     if(error)msg.textContent=authErrorMessage(error,'signup');
-    else if(!data.session){state.emailConfirmation={status:'sent',email};render();}
-    else{state.session=data.session;state.emailConfirmation={status:'success',email};render();}
+    else if(!data.session){state.emailConfirmation={status:'sent',email,retryAt:Date.now()+resendCooldownMs,message:'Se o endereço puder receber confirmações, enviaremos um link para concluir o cadastro.'};render();}
+    else await acceptSession(data.session);
    } else {
-    const {error}=await supabase.auth.signInWithPassword({email,password});
-    msg.textContent=error?authErrorMessage(error,'login'):'Login realizado.';
+    const {data,error}=await supabase.auth.signInWithPassword({email,password});
+    if(error?.code==='email_not_confirmed'){
+     state.emailConfirmation={status:'sent',email,retryAt:Date.now()+resendCooldownMs,message:authErrorMessage(error,'login')};render();
+    } else if(error)msg.textContent=authErrorMessage(error,'login');
+    else if(data?.session)await acceptSession(data.session);
+    else msg.textContent='Não foi possível estabelecer uma sessão. Tente novamente.';
    }
-  } finally { submit.disabled=false; }
+  }catch{
+   msg.textContent='Não foi possível conectar ao serviço de autenticação. Tente novamente.';
+  }finally{if(submit.isConnected){submit.disabled=false;submit.textContent=signupMode?'Criar conta':'Entrar';}if(toggle.isConnected)toggle.disabled=false;}
  };
 }
-async function logout(){await supabase.auth.signOut(); state.session=null;state.userRoles=[];render();}
+async function logout(){await supabase.auth.signOut(); state.session=null;state.authVerified=false;state.authMessage='';state.userRoles=[];state.emailConfirmation=null;render();}
 function dashboardView() {
  const admin=hasAdmin(), records=filteredRecords();
  const msg=state.settings.return_message || {text:'',active:false};
@@ -183,6 +248,7 @@ function bindAdmin(){
 }
 async function reloadAndRender(keepModal=false){const show=keepModal;await loadData(false);render();if(show)$('#adminModal')?.classList.remove('hidden');}
 async function loadData(showLoading=true){
+ if(!state.session||!state.authVerified||(state.session.user.email&&!isEmailConfirmed(state.session.user))){render();return;}
  if(showLoading)state.apiStatus='Atualizando…';
  const [roles,ur,entrants,settings]=await Promise.all([
   supabase.from('app_roles').select('*').order('name'),
@@ -230,40 +296,53 @@ function authCallbackParams(){
  return params;
 }
 function isEmailConfirmationCallback(params){
- return location.pathname.replace(/\/+$/,'')==='/auth/confirm'||['access_token','code','token_hash','error','error_code','error_description'].some(key=>params.has(key));
+ const path=location.pathname.replace(/\/+$/,'');
+ return path==='/auth/confirm'||path==='/auth/callback'||['access_token','refresh_token','code','token_hash','error','error_code','error_description'].some(key=>params.has(key));
 }
-function clearAuthCallbackUrl(){history.replaceState({},document.title,'/');}
+function clearAuthCallbackUrl(){history.replaceState({},document.title,`${location.origin}/`);}
+function isExpiredConfirmation(params){
+ return /expired|otp/i.test(`${params.get('error_code')||''} ${params.get('error')||''} ${params.get('error_description')||''}`);
+}
 async function init(){
  if(!supabase){render();return;}
  const callbackParams=authCallbackParams();
  const isCallback=isEmailConfirmationCallback(callbackParams);
  if(isCallback){state.emailConfirmation={status:'verifying'};render();}
- const {data,error}=await supabase.auth.getSession();
- const session=data?.session||null;
- let verifiedUser=null, userError=null;
- if(isCallback&&session){const result=await supabase.auth.getUser();verifiedUser=result.data?.user||null;userError=result.error;}
- state.session=verifiedUser?{...session,user:verifiedUser}:session;
- supabase.auth.onAuthStateChange((event,nextSession)=>{
-  state.session=nextSession;
-  if(event==='SIGNED_IN'&&state.emailConfirmation?.status==='verifying'&&nextSession){
-   state.emailConfirmation={status:'success',email:nextSession.user?.email||''};
-   clearAuthCallbackUrl();
+ try{
+  const {data,error}=await supabase.auth.getSession();
+  const session=data?.session||null;
+  let verifiedUser=null,userError=null;
+  if(session){const result=await supabase.auth.getUser();verifiedUser=result.data?.user||null;userError=result.error;}
+  state.session=verifiedUser?{...session,user:verifiedUser}:null;
+  state.authVerified=Boolean(verifiedUser&&(!verifiedUser.email||isEmailConfirmed(verifiedUser)));
+  if(session&&userError&&!isCallback)state.authMessage='Não foi possível validar a sessão com o Supabase. Entre novamente.';
+  supabase.auth.onAuthStateChange((event,nextSession)=>{
+   if(event==='SIGNED_OUT'){
+    state.session=null;state.authVerified=false;state.authMessage='';state.userRoles=[];state.emailConfirmation=null;render();return;
+   }
+   if(nextSession&&(event==='SIGNED_IN'||event==='TOKEN_REFRESHED')){
+    setTimeout(()=>acceptSession(nextSession),0);
+   }
+  });
+  if(isCallback){
+   const callbackFailed=callbackParams.has('error')||callbackParams.has('error_code')||callbackParams.has('error_description')||Boolean(error)||Boolean(userError);
+   if(!callbackFailed&&state.authVerified){
+    state.emailConfirmation={status:'success',email:verifiedUser.email||''};
+    await loadData();
+   }else if(isExpiredConfirmation(callbackParams)){
+    state.emailConfirmation={status:'expired',email:verifiedUser?.email||''};
+   }else{
+    state.emailConfirmation={status:'error',email:verifiedUser?.email||'',message:callbackFailed?'O link não pôde ser validado pelo Supabase.':'Não foi possível validar a confirmação. Solicite um novo link.'};
+   }
+   clearAuthCallbackUrl();render();return;
   }
-  setTimeout(async()=>{
-   if(state.emailConfirmation)render();
-   else if(nextSession)await loadData();
-   else render();
-  },0);
- });
- if(isCallback){
-  const isConfirmed=Boolean(verifiedUser?.email_confirmed_at||verifiedUser?.confirmed_at);
-  state.emailConfirmation=callbackParams.has('error')||callbackParams.has('error_code')||callbackParams.has('error_description')||Boolean(error)||Boolean(userError)||!isConfirmed
-   ?{status:'error'}
-   :{status:'success',email:verifiedUser.email||session.user?.email||''};
-  clearAuthCallbackUrl();
+  if(state.authVerified)await loadData();
+  else if(state.session?.user.email){state.emailConfirmation={status:'sent',email:state.session.user.email};render();}
+  else render();
+ }catch{
+  state.session=null;state.authVerified=false;
+  if(isCallback){state.emailConfirmation={status:'error',message:'Não foi possível validar este link. Tente novamente ou solicite um novo.'};clearAuthCallbackUrl();}
   render();
-  return;
  }
- if(session)await loadData();else render();
 }
 init();

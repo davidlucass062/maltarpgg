@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Confirme seu endereço de e-mail · MALTA RP</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#09090d;color:#f2f0f7;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#09090d;padding:36px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#15141b;border:1px solid #302d38;border-radius:18px;">
+            <tr>
+              <td style="padding:32px 32px 24px;border-bottom:1px solid #302d38;">
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td width="40" height="40" align="center" valign="middle" style="width:40px;height:40px;border:1px solid #8068bd;border-radius:12px;background-color:#211b2d;color:#c4adff;font-size:18px;font-weight:700;">M</td>
+                    <td style="padding-left:12px;color:#f2f0f7;font-size:13px;font-weight:700;letter-spacing:1.5px;">MALTA RP<br /><span style="color:#a19cab;font-size:10px;font-weight:400;letter-spacing:1.3px;">INICIANTES RETORNO</span></td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:32px;">
+                <p style="margin:0 0 10px;color:#c4adff;font-size:10px;font-weight:700;letter-spacing:2px;">SEGURANÇA DA CONTA</p>
+                <h1 style="margin:0 0 14px;color:#f2f0f7;font-size:26px;line-height:1.25;letter-spacing:-.4px;">Confirme seu endereço de e-mail</h1>
+                <p style="margin:0 0 10px;color:#c7c3cf;font-size:15px;line-height:1.65;">Olá, {{ .Email }}.</p>
+                <p style="margin:0 0 25px;color:#a19cab;font-size:14px;line-height:1.7;">Para concluir seu cadastro e liberar o acesso à plataforma Malta RP, confirme que este endereço de e-mail pertence a você.</p>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 25px;">
+                  <tr>
+                    <td align="center" bgcolor="#a78bfa" style="border-radius:10px;">
+                      <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:15px 22px;border:1px solid #a78bfa;border-radius:10px;background-color:#a78bfa;color:#09090d;font-size:12px;font-weight:700;letter-spacing:1px;text-decoration:none;">CONFIRMAR MEU E-MAIL</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 8px;color:#a19cab;font-size:12px;line-height:1.6;">Se o botão não funcionar, copie e cole este endereço no navegador:</p>
+                <p style="margin:0 0 24px;overflow-wrap:anywhere;color:#c4adff;font-size:12px;line-height:1.6;"><a href="{{ .ConfirmationURL }}" target="_blank" style="color:#c4adff;text-decoration:underline;">{{ .ConfirmationURL }}</a></p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #302d38;">
+                  <tr>
+                    <td style="padding-top:18px;color:#a19cab;font-size:12px;line-height:1.65;">Se você não solicitou este cadastro, ignore esta mensagem. Nenhuma alteração será feita na sua conta.</td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:18px 0 0;color:#777280;font-size:11px;line-height:1.6;">Mensagem automática de segurança da plataforma Malta RP.</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
