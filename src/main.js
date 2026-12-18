@@ -32,10 +32,9 @@ function render() {
   bindDashboard();
 }
 function loginView() {
- return `<main class="login-wrap"><section class="login-card"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><div class="eyebrow">GESTÃO OPERACIONAL</div><h1>Bem-vindo de volta</h1><p class="muted">Entre para acompanhar os iniciantes e retornos da cidade.</p><button class="btn discord" id="discord">◉ Continuar com Discord</button><button class="btn google" id="google">G Continuar com Google</button><div class="or"><span>ou entre com e-mail</span></div><form id="emailForm"><input type="email" id="email" placeholder="Seu e-mail" autocomplete="email" required/><input type="password" id="password" placeholder="Sua senha" autocomplete="current-password" required minlength="8"/><input type="password" id="passwordConfirm" placeholder="Confirme a senha" autocomplete="new-password" minlength="8" hidden/><button class="btn primary" type="submit" id="emailSubmit">Entrar</button></form><button type="button" class="link-btn" id="toggleMode">Não tem conta? <b>Criar conta</b></button><div class="small muted">A autenticação é protegida pelo Supabase.</div><div id="loginMsg" class="message" role="status" aria-live="polite"></div></section></main>`;
+ return `<main class="login-wrap"><section class="login-card"><div class="brand">MALTA RP <b>INICIANTES RETORNO</b></div><div class="eyebrow">GESTÃO OPERACIONAL</div><h1>Bem-vindo de volta</h1><p class="muted">Entre para acompanhar os iniciantes e retornos da cidade.</p><form id="emailForm"><input type="email" id="email" placeholder="Seu e-mail" autocomplete="email" aria-label="Seu e-mail" required/><input type="password" id="password" placeholder="Sua senha" autocomplete="current-password" aria-label="Sua senha" required minlength="8"/><input type="password" id="passwordConfirm" placeholder="Confirme a senha" autocomplete="new-password" aria-label="Confirme a senha" minlength="8" hidden/><button class="btn primary" type="submit" id="emailSubmit">Entrar</button></form><button type="button" class="link-btn" id="toggleMode">Não tem conta? <b>Criar conta</b></button><div class="small muted">A autenticação é protegida pelo Supabase.</div><div id="loginMsg" class="message" role="status" aria-live="polite"></div></section></main>`;
 }
 function bindLogin() {
- $('#discord').onclick=()=>oauth('discord'); $('#google').onclick=()=>oauth('google');
  let signupMode=false;
  const msg=$('#loginMsg'), confirmInput=$('#passwordConfirm');
  $('#toggleMode').onclick=()=>{
@@ -65,20 +64,6 @@ function bindLogin() {
    }
   } finally { submit.disabled=false; }
  };
-}
-async function oauth(provider){
- const button=provider==='discord'?$('#discord'):$('#google');
- const message=$('#loginMsg');
- button.disabled=true;
- message.textContent='Conectando à sua conta…';
- try{
-  const redirectTo=env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL||location.origin;
-  const {error}=await supabase.auth.signInWithOAuth({provider,options:{redirectTo}});
-  if(error)throw error;
- }catch(error){
-  message.textContent=`Não foi possível iniciar o login com ${provider==='discord'?'Discord':'Google'}. ${error.message||'Tente novamente.'}`;
-  button.disabled=false;
- }
 }
 async function logout(){await supabase.auth.signOut(); state.session=null;state.userRoles=[];render();}
 function dashboardView() {
