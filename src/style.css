@@ -103,3 +103,11 @@
 @media(max-width:1100px){.api-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.api-chart-grid{grid-template-columns:minmax(0,1fr)}.api-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.api-catalog-panel{grid-column:1/-1}}
 @media(max-width:760px){.app-nav{padding:0 14px}.content{padding:24px 13px}.api-dashboard-header{align-items:flex-start;flex-direction:column}.api-dashboard-controls{width:100%;justify-content:space-between}.api-dashboard-header h1{font-size:25px}.api-status-grid{grid-template-columns:minmax(0,1fr)}.api-catalog-panel{grid-column:auto}.api-chart-wrap{height:260px}}
 @media(max-width:480px){.api-kpi-grid{grid-template-columns:minmax(0,1fr)}.api-kpi-card{padding:15px}.api-kpi-value{font-size:27px}.api-period-caption{flex-wrap:wrap}.api-period-caption .api-updated{width:100%;margin-left:0}.api-chart-wrap{height:230px}.api-panel{padding:15px}.api-connection{width:100%}}
+.content-with-sidebar{grid-template-columns:minmax(0,1fr) 292px}
+.metrics-refresh{width:100%;margin-top:12px}
+.metrics-sidebar .metrics-description{font-size:12px;line-height:1.55}
+.metrics-sidebar .metric-option{min-height:53px}
+.metrics-sidebar .metric-option[aria-pressed="true"] small{color:#ef7777}
+.metrics-sidebar .metrics-security-note{font-size:10px;line-height:1.5}
+@media(max-width:1100px){.content-with-sidebar{grid-template-columns:minmax(0,1fr)}.metrics-sidebar{position:static}.metrics-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.metrics-options{grid-template-columns:minmax(0,1fr)}}

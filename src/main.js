@@ -18,7 +18,16 @@ const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabase
 const resendCooldownMs = 60_000;
 let resendCountdown;
 
-const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null, page:'dashboard', apiDashboard:{range:'last7d',metrics:{},errors:{},loading:false,loadedAt:null} };
+const API_DASHBOARD_QUERIES=[
+ {key:'accounts_created_per_day',label:'Contas criadas'},
+ {key:'bans_per_day_by_tag',label:'Banimentos por tag'},
+ {key:'recruitment_per_day',label:'Recrutamento'},
+ {key:'whitelists_per_day',label:'Whitelists'},
+ {key:'health',label:'Saúde da API'},
+ {key:'queries',label:'Catálogo de consultas'},
+ {key:'cache/status',label:'Status do cache'},
+];
+const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null, page:'dashboard', apiDashboard:{range:'last7d',metrics:{},errors:{},loading:false,loadedAt:null,selectedQuery:'accounts_created_per_day'} };
 const $ = (s) => document.querySelector(s);
 const esc = (v='') => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateISO = (d) => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
@@ -172,6 +181,13 @@ function bindLogin() {
  };
 }
 async function logout(){await supabase.auth.signOut(); state.session=null;state.authVerified=false;state.authMessage='';state.userRoles=[];state.emailConfirmation=null;render();}
+function metricsSidebarView(){
+ const dashboard=state.apiDashboard, query=API_DASHBOARD_QUERIES.find(item=>item.key===dashboard.selectedQuery)||API_DASHBOARD_QUERIES[0];
+ const hasError=Boolean(dashboard.errors[query.key]);
+ const rawData=dashboard.metrics[query.key];
+ const output=dashboard.loading&&!rawData?'Consultando API…':hasError?dashboard.errors[query.key]:rawData?JSON.stringify(rawData,null,2):'Nenhum dado recebido ainda.';
+ return `<aside class="metrics-sidebar" aria-labelledby="metricsSidebarTitle"><div class="eyebrow">FONTES DE DADOS</div><h2 id="metricsSidebarTitle">Consultas da API</h2><p class="metrics-description">Selecione uma fonte para ver os dados retornados pela API da Santa Group.</p><div class="metrics-options" role="group" aria-label="Consultas disponíveis">${API_DASHBOARD_QUERIES.map(item=>`<button type="button" class="metric-option ${query.key===item.key?'active':''}" data-metric-query="${esc(item.key)}" aria-pressed="${query.key===item.key}"><span><strong>${esc(item.label)}</strong><code>${esc(item.key)}</code></span><small>${dashboard.errors[item.key]?'Erro':dashboard.metrics[item.key]?'OK':dashboard.loading?'…':'—'}</small></button>`).join('')}</div><section class="metric-output" aria-live="polite"><div class="metric-output-head"><strong>${esc(query.label)}</strong><span>${dashboard.loading?'Atualizando':hasError?'Falha':'JSON'}</span></div><pre class="${hasError?'metric-error':''}">${esc(output.length>12000?`${output.slice(0,12000)}\n… resposta limitada na visualização`:output)}</pre></section><button type="button" class="btn ghost tiny metrics-refresh" data-metrics-refresh ${dashboard.loading?'disabled':''}>${dashboard.loading?'Consultando…':'Atualizar fontes'}</button><p class="metrics-security-note">Acesso restrito à equipe. Credenciais mantidas no servidor.</p></aside>`;
+}
 function dashboardView() {
  const admin=hasAdmin(), records=filteredRecords();
  const msg=state.settings.return_message || {text:'',active:false};
@@ -182,7 +198,7 @@ function dashboardView() {
  <nav class="tabs"><button data-tab="today" class="${state.tab==='today'?'active':''}">Entraram hoje <b>${state.entrants.filter(isTodayVisible).length}</b></button><button data-tab="yesterday" class="${state.tab==='yesterday'?'active':''}">Entraram ontem <b>${state.entrants.filter(x=>x.entered_on===yesterday()&&!x.returned_next_day).length}</b></button><button data-tab="returned" class="${state.tab==='returned'?'active':''}">Retenção da virada</button><button data-tab="all" class="${state.tab==='all'?'active':''}">Histórico</button></nav>
  <section class="toolbar"><input id="search" placeholder="⌕ Buscar por ID, nome ou Discord" value="${esc(state.search)}"/><span class="result-count">${records.length} registro(s)</span>${admin&&state.tab==='today'?`<button id="clearTodayOpen" class="btn tiny red clear-today" ${records.length?'':'disabled'}>LIMPAR ENTRARAM HOJE</button>`:''}</section>
  <section class="table-card"><div class="table-scroll"><table><thead><tr><th>ID</th><th>Nome</th><th>Cidade</th><th>Primeiro acesso</th><th>Último logout</th><th>Tempo jogado ontem</th><th>Dia seguinte</th><th>Spawn</th><th>Organização</th><th>Ações</th></tr></thead><tbody>${records.map(rowView).join('') || `<tr><td colspan="10" class="empty">Nenhum registro encontrado para este filtro.</td></tr>`}</tbody></table></div></section>
- <div class="footnote">Dados atualizados ${new Date().toLocaleString('pt-BR')} · Acesso restrito à equipe autorizada.</div></section></main>
+ <div class="footnote">Dados atualizados ${new Date().toLocaleString('pt-BR')} · Acesso restrito à equipe autorizada.</div></section>${state.page==='entrants'?metricsSidebarView():''}</main>
  ${admin?adminView():''}${admin?clearTodayModal():''}</div>`;
 }
 function filteredRecords(){
@@ -219,20 +235,23 @@ function bindDashboard(){
  bindClearToday();
  document.querySelectorAll('[data-atab]').forEach(b=>b.onclick=()=>{state.adminTab=b.dataset.atab;render();$('#adminModal').classList.remove('hidden');});
  document.querySelectorAll('[data-shell-page]').forEach(button=>button.addEventListener('click',()=>{state.page=button.dataset.shellPage;render();}));
+ document.querySelectorAll('[data-metric-query]').forEach(button=>button.addEventListener('click',()=>{state.apiDashboard.selectedQuery=button.dataset.metricQuery;render();}));
+ $('[data-metrics-refresh]')?.addEventListener('click',()=>loadApiDashboard(true));
  if(state.page==='dashboard'){
   bindApiDashboard(state.apiDashboard,range=>{state.apiDashboard.range=range;render();},()=>loadApiDashboard(true));
-  if(!state.apiDashboard.loadedAt&&!state.apiDashboard.loading)void loadApiDashboard();
  }else destroyApiCharts();
+ if(!state.apiDashboard.loadedAt&&!state.apiDashboard.loading)void loadApiDashboard();
  bindAdmin();
 }
-const API_DASHBOARD_QUERIES=['accounts_created_per_day','bans_per_day_by_tag','recruitment_per_day','whitelists_per_day','health','queries','cache/status'];
 async function loadApiDashboard(force=false){
  if(!state.session||!state.authVerified||!canView()||state.apiDashboard.loading||(!force&&state.apiDashboard.loadedAt))return;
  state.apiDashboard={...state.apiDashboard,loading:true,errors:{}};
  render();
- const results=await Promise.all(API_DASHBOARD_QUERIES.map(async query=>{
+  const results=await Promise.all(API_DASHBOARD_QUERIES.map(async item=>{
+  const query=item.key;
   try{
    const response=await fetch(`/api/metrics?query=${encodeURIComponent(query)}`,{headers:{Authorization:`Bearer ${state.session.access_token}`,Accept:'application/json'},cache:'no-store'});
+
    const payload=await response.json();
    if(!response.ok)throw new Error(payload?.error||`Falha HTTP ${response.status}`);
    return {query,data:payload.data};
