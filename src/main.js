@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { inject } from '@vercel/analytics';
+import { bindApiDashboard, destroyApiCharts, renderApiDashboard } from './api-dashboard.js';
 import './style.css';
 
 inject();
@@ -17,7 +18,7 @@ const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabase
 const resendCooldownMs = 60_000;
 let resendCountdown;
 
-const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null, metrics:{active:'',loading:false,result:null,error:''} };
+const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null, page:'dashboard', apiDashboard:{range:'last7d',metrics:{},errors:{},loading:false,loadedAt:null} };
 const $ = (s) => document.querySelector(s);
 const esc = (v='') => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateISO = (d) => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
@@ -174,28 +175,15 @@ async function logout(){await supabase.auth.signOut(); state.session=null;state.
 function dashboardView() {
  const admin=hasAdmin(), records=filteredRecords();
  const msg=state.settings.return_message || {text:'',active:false};
- return `<div class="shell"><header class="topbar"><div class="brand compact">MALTA RP <b>INICIANTES RETORNO</b></div><div class="top-actions"><span class="live"><i></i> SISTEMA ONLINE</span><span class="user">${esc(state.session.user.email || state.session.user.user_metadata?.full_name || 'Equipe')}</span>${admin?'<button id="adminOpen" class="btn tiny red">Administração</button>':''}<button id="logout" class="btn tiny ghost">Sair</button></div></header>
- <main class="content content-with-sidebar"><section class="dashboard-main"><div class="page-head"><div><div class="eyebrow">PAINEL DE ACOMPANHAMENTO</div><h1>Iniciantes do Dia</h1><p class="muted">Acompanhe os acessos de ontem e confirme retornos pelo Discord.</p></div><div class="head-right"><span class="sync"><i></i>${esc(state.apiStatus)}</span><button id="sync" class="btn ghost tiny">↻ Atualizar</button></div></div>
+ return `<div class="shell ${state.page==='dashboard'?'api-mode':''}"><header class="topbar"><div class="brand compact">MALTA RP <b>INICIANTES RETORNO</b></div><div class="top-actions"><span class="live"><i></i> SISTEMA ONLINE</span><span class="user">${esc(state.session.user.email || state.session.user.user_metadata?.full_name || 'Equipe')}</span>${admin?'<button id="adminOpen" class="btn tiny red">Administração</button>':''}<button id="logout" class="btn tiny ghost">Sair</button></div></header>
+ <nav class="app-nav" aria-label="Seções do painel"><button type="button" data-shell-page="dashboard" class="${state.page==='dashboard'?'active':''}" ${state.page==='dashboard'?'aria-current="page"':''}>Dashboard API</button><button type="button" data-shell-page="entrants" class="${state.page==='entrants'?'active':''}" ${state.page==='entrants'?'aria-current="page"':''}>Iniciantes e retornos</button></nav>
+ <main class="content content-with-sidebar"><section class="api-dashboard-slot">${renderApiDashboard(state.apiDashboard)}</section><section class="dashboard-main"><div class="page-head"><div><div class="eyebrow">PAINEL DE ACOMPANHAMENTO</div><h1>Iniciantes do Dia</h1><p class="muted">Acompanhe os acessos de ontem e confirme retornos pelo Discord.</p></div><div class="head-right"><span class="sync"><i></i>${esc(state.apiStatus)}</span><button id="sync" class="btn ghost tiny">↻ Atualizar</button></div></div>
  ${msg.active && msg.text?`<div class="return-banner"><strong>MALTA RP <span>INICIANTES RETORNO</span></strong><p>${esc(msg.text)}</p></div>`:''}
  <nav class="tabs"><button data-tab="today" class="${state.tab==='today'?'active':''}">Entraram hoje <b>${state.entrants.filter(isTodayVisible).length}</b></button><button data-tab="yesterday" class="${state.tab==='yesterday'?'active':''}">Entraram ontem <b>${state.entrants.filter(x=>x.entered_on===yesterday()&&!x.returned_next_day).length}</b></button><button data-tab="returned" class="${state.tab==='returned'?'active':''}">Retenção da virada</button><button data-tab="all" class="${state.tab==='all'?'active':''}">Histórico</button></nav>
  <section class="toolbar"><input id="search" placeholder="⌕ Buscar por ID, nome ou Discord" value="${esc(state.search)}"/><span class="result-count">${records.length} registro(s)</span>${admin&&state.tab==='today'?`<button id="clearTodayOpen" class="btn tiny red clear-today" ${records.length?'':'disabled'}>LIMPAR ENTRARAM HOJE</button>`:''}</section>
  <section class="table-card"><div class="table-scroll"><table><thead><tr><th>ID</th><th>Nome</th><th>Cidade</th><th>Primeiro acesso</th><th>Último logout</th><th>Tempo jogado ontem</th><th>Dia seguinte</th><th>Spawn</th><th>Organização</th><th>Ações</th></tr></thead><tbody>${records.map(rowView).join('') || `<tr><td colspan="10" class="empty">Nenhum registro encontrado para este filtro.</td></tr>`}</tbody></table></div></section>
- <div class="footnote">Dados atualizados ${new Date().toLocaleString('pt-BR')} · Acesso restrito à equipe autorizada.</div></section>${metricsSidebar()}</main>
+ <div class="footnote">Dados atualizados ${new Date().toLocaleString('pt-BR')} · Acesso restrito à equipe autorizada.</div></section></main>
  ${admin?adminView():''}${admin?clearTodayModal():''}</div>`;
-}
-function metricsSidebar(){
- const options=[
-  {label:'Contas criadas',path:'/data/accounts_created_per_day',query:'accounts_created_per_day',hint:'Resumo de hoje'},
-  {label:'Banimentos por tag',path:'/data/bans_per_day_by_tag',query:'bans_per_day_by_tag',hint:'Resumo de hoje'},
-  {label:'Recrutamento',path:'/data/recruitment_per_day',query:'recruitment_per_day',hint:'Resumo de hoje'},
-  {label:'Whitelists',path:'/data/whitelists_per_day',query:'whitelists_per_day',hint:'Resumo de hoje'},
-  {label:'Saúde da API',path:'/health',query:'health',hint:'Status do serviço'},
-  {label:'Consultas',path:'/queries',query:'queries',hint:'Catálogo disponível'},
-  {label:'Cache',path:'/cache/status',query:'cache/status',hint:'Estado atual'}
- ];
- const metrics=state.metrics, selected=options.find(option=>option.query===metrics.active);
- const result=metrics.result===null?'Selecione uma consulta para carregar os dados.':JSON.stringify(metrics.result,null,2);
- return `<aside class="metrics-sidebar" aria-labelledby="metricsTitle"><div class="eyebrow">SANTA GROUP</div><h2 id="metricsTitle">Indicadores da API</h2><p class="metrics-description">Consultas da API para a cidade de Malta.</p><div class="metrics-options">${options.map(option=>`<button class="metric-option ${metrics.active===option.query?'active':''}" type="button" data-metric="${esc(option.query)}" aria-pressed="${metrics.active===option.query}"><span><strong>${esc(option.label)}</strong><code>${esc(option.path)}</code></span><small>${esc(option.hint)}</small></button>`).join('')}</div><section class="metric-output" aria-live="polite" aria-atomic="true"><div class="metric-output-head"><strong>${esc(selected?.label||'Resultado')}</strong>${metrics.loading?'<span>Carregando…</span>':''}</div>${metrics.error?`<p class="metric-error">${esc(metrics.error)}</p>`:`<pre>${esc(result)}</pre>`}</section><p class="metrics-security-note">O token fica no servidor; a API de origem usa HTTP, então a conexão até ela não é criptografada.</p><button class="btn ghost metrics-refresh" type="button" data-metric-refresh ${metrics.active?'':'disabled'}>${metrics.loading?'Consultando…':'Atualizar indicadores'}</button></aside>`;
 }
 function filteredRecords(){
  let a=[...state.entrants].sort((x,y)=>(y.first_access||'').localeCompare(x.first_access||''));
@@ -230,19 +218,29 @@ function bindDashboard(){
  bindRowActions();
  bindClearToday();
  document.querySelectorAll('[data-atab]').forEach(b=>b.onclick=()=>{state.adminTab=b.dataset.atab;render();$('#adminModal').classList.remove('hidden');});
- document.querySelectorAll('[data-metric]').forEach(button=>button.addEventListener('click',()=>runMetricQuery(button.dataset.metric)));
- $('[data-metric-refresh]')?.addEventListener('click',()=>state.metrics.active&&runMetricQuery(state.metrics.active));
+ document.querySelectorAll('[data-shell-page]').forEach(button=>button.addEventListener('click',()=>{state.page=button.dataset.shellPage;render();}));
+ if(state.page==='dashboard'){
+  bindApiDashboard(state.apiDashboard,range=>{state.apiDashboard.range=range;render();},()=>loadApiDashboard(true));
+  if(!state.apiDashboard.loadedAt&&!state.apiDashboard.loading)void loadApiDashboard();
+ }else destroyApiCharts();
  bindAdmin();
 }
-async function runMetricQuery(query){
- state.metrics={active:query,loading:true,result:null,error:''};render();
- try{
-  const response=await fetch(`/api/metrics?query=${encodeURIComponent(query)}`,{headers:{Authorization:`Bearer ${state.session.access_token}`,Accept:'application/json'},cache:'no-store'});
-  const payload=await response.json();
-  if(!response.ok)throw new Error(payload.error||`Falha HTTP ${response.status}`);
-  const data=payload.data;
-  state.metrics={active:query,loading:false,result:data?.periods?.today?.summary??data,error:''};
- }catch(error){state.metrics={active:query,loading:false,result:null,error:error.message||'Não foi possível consultar a API.'};}
+const API_DASHBOARD_QUERIES=['accounts_created_per_day','bans_per_day_by_tag','recruitment_per_day','whitelists_per_day','health','queries','cache/status'];
+async function loadApiDashboard(force=false){
+ if(!state.session||!state.authVerified||!canView()||state.apiDashboard.loading||(!force&&state.apiDashboard.loadedAt))return;
+ state.apiDashboard={...state.apiDashboard,loading:true,errors:{}};
+ render();
+ const results=await Promise.all(API_DASHBOARD_QUERIES.map(async query=>{
+  try{
+   const response=await fetch(`/api/metrics?query=${encodeURIComponent(query)}`,{headers:{Authorization:`Bearer ${state.session.access_token}`,Accept:'application/json'},cache:'no-store'});
+   const payload=await response.json();
+   if(!response.ok)throw new Error(payload?.error||`Falha HTTP ${response.status}`);
+   return {query,data:payload.data};
+  }catch(error){return {query,error:error?.message||'Não foi possível consultar esta fonte.'};}
+ }));
+ const metrics={},errors={};
+ for(const result of results){if(result.error)errors[result.query]=result.error;else metrics[result.query]=result.data;}
+ state.apiDashboard={...state.apiDashboard,metrics,errors,loading:false,loadedAt:new Date().toISOString()};
  render();
 }
 function clearTodayModal(){
