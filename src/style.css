@@ -118,3 +118,21 @@
 .metrics-sidebar {
   display: none !important;
 }
+
+
+/* Navegação simplificada: somente Iniciantes e retornos. */
+.shell .content-with-sidebar {
+  display: block !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+.shell .dashboard-main {
+  display: block !important;
+  width: 100%;
+  min-width: 0;
+}
+.shell .app-nav {
+  width: 100%;
+}
+.shell .app-nav button {
+  min-width: 190px;
+}
