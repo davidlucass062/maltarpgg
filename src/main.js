@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
+import { inject } from '@vercel/analytics';
 import './style.css';
+
+inject();
 
 const env = import.meta.env;
 const supabaseUrl = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || '';
