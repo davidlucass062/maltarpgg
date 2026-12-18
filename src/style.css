@@ -111,3 +111,10 @@
 .metrics-sidebar .metrics-security-note{font-size:10px;line-height:1.5}
 @media(max-width:1100px){.content-with-sidebar{grid-template-columns:minmax(0,1fr)}.metrics-sidebar{position:static}.metrics-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.metrics-options{grid-template-columns:minmax(0,1fr)}}
+
+
+/* Áreas da API ocultadas a pedido: manter o painel de iniciantes e retornos. */
+.api-dashboard-slot,
+.metrics-sidebar {
+  display: none !important;
+}
