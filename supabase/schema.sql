@@ -65,7 +65,7 @@ on conflict(key) do nothing;
 
 create or replace function public.is_admin()
 returns boolean language sql stable security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1 from public.user_roles ur
@@ -76,7 +76,7 @@ $$;
 
 create or replace function public.can_view_app()
 returns boolean language sql stable security definer
-set search_path = public
+set search_path = ''
 as $$
   select auth.uid() is not null and (
     public.is_admin() or exists (

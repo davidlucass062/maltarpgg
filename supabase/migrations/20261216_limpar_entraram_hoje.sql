@@ -1,11 +1,8 @@
--- MALTA RP | Iniciantes Retorno
--- Migração: LIMPAR ENTRARAM HOJE (arquivamento lógico)
--- Execute no Supabase SQL Editor APÓS schema.sql e admin_helpers.sql.
--- Esta migração NÃO exclui nenhum registro. Ela apenas marca os registros
--- de hoje (America/Sao_Paulo) como ocultos na aba "Entraram hoje".
--- É idempotente: pode ser executada mais de uma vez com segurança.
+-- Arquivamento lógico auditável de registros exibidos em "Entraram hoje".
+-- Nenhum registro existente é excluído.
 
--- 1. Colunas de arquivamento lógico em entrants
+begin;
+
 alter table public.entrants
   add column if not exists today_cleared_at timestamptz,
   add column if not exists today_cleared_by uuid references auth.users(id),
@@ -14,7 +11,6 @@ alter table public.entrants
 create index if not exists entrants_today_cleared_idx
   on public.entrants(entered_on, today_cleared_at);
 
--- 2. Log de auditoria de cada operação de limpeza
 create table if not exists public.entrant_today_clears (
   id uuid primary key default gen_random_uuid(),
   cleared_by uuid not null references auth.users(id),
@@ -32,23 +28,20 @@ alter table public.entrants
   foreign key (today_clear_id) references public.entrant_today_clears(id);
 
 alter table public.entrant_today_clears enable row level security;
+revoke all on public.entrant_today_clears from anon, authenticated;
+grant select on public.entrant_today_clears to authenticated;
 
--- Somente administradores leem o log. Não há políticas de insert/update/delete:
--- a gravação acontece exclusivamente pela função admin_clear_today().
 drop policy if exists "admins read today clears" on public.entrant_today_clears;
 create policy "admins read today clears" on public.entrant_today_clears
-for select to authenticated using (public.is_admin());
+  for select to authenticated using (public.is_admin());
 
-revoke insert, update, delete on public.entrant_today_clears from anon, authenticated;
-
--- 3. Proteção das colunas de arquivamento: só podem ser alteradas pela função
 create or replace function public.protect_today_clear_columns()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = ''
 as $$
 begin
-  if coalesce(current_setting('app.clearing_today', true), '') = 'on' then
+  if coalesce(pg_catalog.current_setting('app.clearing_today', true), '') = 'on' then
     return new;
   end if;
 
@@ -71,15 +64,52 @@ $$;
 
 drop trigger if exists entrants_protect_today_clear on public.entrants;
 create trigger entrants_protect_today_clear
-before insert or update on public.entrants
-for each row execute function public.protect_today_clear_columns();
+  before insert or update on public.entrants
+  for each row execute function public.protect_today_clear_columns();
 
--- 4. Operação de limpeza (somente administradores)
+alter function public.is_admin() set search_path = '';
+alter function public.can_view_app() set search_path = '';
+
+create or replace function public.admin_assign_role_by_email(target_email text, target_role_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  target_user uuid;
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Apenas administradores podem atribuir cargos' using errcode = '42501';
+  end if;
+
+  if target_email is null or pg_catalog.btrim(target_email) = '' or target_role_id is null then
+    raise exception 'E-mail e cargo são obrigatórios' using errcode = '22023';
+  end if;
+
+  select u.id into target_user
+  from auth.users as u
+  where pg_catalog.lower(u.email) = pg_catalog.lower(pg_catalog.btrim(target_email))
+  limit 1;
+
+  if target_user is null then
+    raise exception 'Usuário ainda não existe no sistema';
+  end if;
+
+  insert into public.user_roles(user_id, role_id)
+  values (target_user, target_role_id)
+  on conflict do nothing;
+end;
+$$;
+
+revoke all on function public.admin_assign_role_by_email(text, uuid) from public, anon;
+grant execute on function public.admin_assign_role_by_email(text, uuid) to authenticated;
+
 create or replace function public.admin_clear_today()
 returns table(clear_id uuid, cleared_for_date date, records_count integer, cleared_at timestamptz)
 language plpgsql
 security definer
-set search_path = public, auth
+set search_path = ''
 as $$
 #variable_conflict use_column
 declare
@@ -95,13 +125,15 @@ begin
       using errcode = '42501';
   end if;
 
-  select email into v_email from auth.users where id = v_uid;
+  select u.email into v_email
+  from auth.users as u
+  where u.id = v_uid;
 
   insert into public.entrant_today_clears(cleared_by, cleared_by_email, cleared_at, cleared_for_date)
   values (v_uid, v_email, v_now, v_today)
   returning id into v_clear_id;
 
-  perform set_config('app.clearing_today', 'on', true);
+  perform pg_catalog.set_config('app.clearing_today', 'on', true);
 
   update public.entrants
      set today_cleared_at = v_now,
@@ -111,7 +143,7 @@ begin
      and today_cleared_at is null;
   get diagnostics v_count = row_count;
 
-  perform set_config('app.clearing_today', 'off', true);
+  perform pg_catalog.set_config('app.clearing_today', 'off', true);
 
   update public.entrant_today_clears
      set records_count = v_count
@@ -123,3 +155,5 @@ $$;
 
 revoke all on function public.admin_clear_today() from public, anon;
 grant execute on function public.admin_clear_today() to authenticated;
+
+commit;
