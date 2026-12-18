@@ -12,3 +12,32 @@
 .confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 
 .link-btn{display:block;width:100%;margin-top:14px;background:none;border:0;color:var(--muted);font:12px Manrope;cursor:pointer;text-align:center}.link-btn b{color:#ef6666}.link-btn:hover b{text-decoration:underline}.login-card input[hidden]{display:none}
+.email-confirmation-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 50% -30%,#291012 0%,#09090b 54%)}
+.email-confirmation-card{width:min(540px,100%);padding:clamp(24px,6vw,42px);background:var(--panel);border:1px solid #303034;border-radius:18px;box-shadow:0 24px 90px #0009}
+.confirmation-topline{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.confirmation-badge{padding:8px 10px;border:1px solid var(--line);border-radius:999px;color:var(--red);font:500 9px 'DM Mono',monospace;letter-spacing:.12em;white-space:nowrap}
+.confirmation-mark{width:58px;height:58px;margin:34px 0 20px;display:grid;place-items:center;border:1px solid #4a2528;border-radius:50%;color:var(--red);font:600 24px Manrope;background:#171719}
+.confirmation-mark.is-success{border-color:var(--red);background:#291012;color:#f4f4f5}
+.confirmation-mark.is-error{border-color:var(--line);color:var(--muted)}
+.confirmation-spinner{width:22px;height:22px;border:2px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:confirmation-spin .8s linear infinite}
+@keyframes confirmation-spin{to{transform:rotate(360deg)}}
+.email-confirmation-card .eyebrow{margin:0 0 10px}
+.email-confirmation-card h1{max-width:440px;margin:0 0 12px;color:#f4f4f5;font-size:clamp(28px,6vw,36px);line-height:1.15;letter-spacing:-.04em;text-wrap:balance}
+.confirmation-description{max-width:430px;margin:0;color:var(--muted);font-size:14px;line-height:1.65}
+.confirmation-address{display:grid;gap:7px;margin-top:24px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#0b0b0d}
+.confirmation-address span,.confirmation-next>span{color:var(--muted);font:500 9px 'DM Mono',monospace;letter-spacing:.14em}
+.confirmation-address strong{overflow-wrap:anywhere;color:#f4f4f5;font-size:14px;font-weight:600}
+.confirmation-next{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+.confirmation-next p{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
+.confirmation-action{width:100%;margin-top:22px;min-height:46px;font-size:14px}
+.confirmation-resend{display:grid;gap:10px;margin-top:22px}
+.confirmation-resend label{color:#d2d2d7;font-size:14px;font-weight:600}
+.confirmation-resend input{width:100%;min-height:44px;padding:12px;border:1px solid #34343a;border-radius:8px;background:#0b0b0d;color:#f4f4f5;font:13px Manrope;outline:none}
+.confirmation-resend input:focus-visible,.confirmation-action:focus-visible,.confirmation-resend .link-btn:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.confirmation-resend .confirmation-action{margin-top:4px}
+.confirmation-resend .link-btn{margin-top:2px;padding:8px;font-size:14px}
+.confirmation-progress{margin:22px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
+.email-confirmation-card .message{min-height:18px;margin-top:12px;font-size:14px}
+.confirmation-footnote{margin:18px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+@media(max-width:480px){.email-confirmation-wrap{padding:16px}.email-confirmation-card{padding:24px;border-radius:14px}.confirmation-topline{align-items:flex-start}.confirmation-badge{font-size:8px;padding:7px 8px}}
+@media(prefers-reduced-motion:reduce){.confirmation-spinner{animation-duration:2s}}
