@@ -17,7 +17,7 @@ const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabase
 const resendCooldownMs = 60_000;
 let resendCountdown;
 
-const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null };
+const state = { session:null, authVerified:false, authMessage:'', profile:null, roles:[], userRoles:[], entrants:[], settings:{}, tab:'yesterday', adminTab:'team', search:'', apiStatus:'Aguardando sincronização', emailConfirmation:null, metrics:{active:'',loading:false,result:null,error:''} };
 const $ = (s) => document.querySelector(s);
 const esc = (v='') => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateISO = (d) => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
@@ -185,15 +185,17 @@ function dashboardView() {
 }
 function metricsSidebar(){
  const options=[
-  {label:'Contas criadas',path:'/data/accounts_created_per_day',hint:'Resumo de hoje'},
-  {label:'Banimentos por tag',path:'/data/bans_per_day_by_tag',hint:'Resumo de hoje'},
-  {label:'Recrutamento',path:'/data/recruitment_per_day',hint:'Resumo de hoje'},
-  {label:'Whitelists',path:'/data/whitelists_per_day',hint:'Resumo de hoje'},
-  {label:'Saúde da API',path:'/health',hint:'Status do serviço'},
-  {label:'Consultas',path:'/queries',hint:'Catálogo disponível'},
-  {label:'Cache',path:'/cache/status',hint:'Estado atual'}
+  {label:'Contas criadas',path:'/data/accounts_created_per_day',query:'accounts_created_per_day',hint:'Resumo de hoje'},
+  {label:'Banimentos por tag',path:'/data/bans_per_day_by_tag',query:'bans_per_day_by_tag',hint:'Resumo de hoje'},
+  {label:'Recrutamento',path:'/data/recruitment_per_day',query:'recruitment_per_day',hint:'Resumo de hoje'},
+  {label:'Whitelists',path:'/data/whitelists_per_day',query:'whitelists_per_day',hint:'Resumo de hoje'},
+  {label:'Saúde da API',path:'/health',query:'health',hint:'Status do serviço'},
+  {label:'Consultas',path:'/queries',query:'queries',hint:'Catálogo disponível'},
+  {label:'Cache',path:'/cache/status',query:'cache/status',hint:'Estado atual'}
  ];
- return `<aside class="metrics-sidebar" aria-labelledby="metricsTitle"><div class="eyebrow">SANTA GROUP</div><h2 id="metricsTitle">Indicadores da API</h2><p class="metrics-description">Opções de consulta para a cidade de Malta.</p><div class="metrics-options">${options.map(option=>`<button class="metric-option" type="button" disabled aria-label="${esc(option.label)} — disponível após conexão HTTPS"><span><strong>${esc(option.label)}</strong><code>${esc(option.path)}</code></span><small>${esc(option.hint)}</small></button>`).join('')}</div><div class="metrics-connection" role="status"><i class="metrics-connection-dot" aria-hidden="true"></i><p><strong>Conexão segura necessária</strong><span>As consultas aguardam um endpoint HTTPS. O token será usado apenas no servidor, nunca no navegador.</span></p></div><button class="btn ghost metrics-refresh" type="button" disabled>Atualizar indicadores</button></aside>`;
+ const metrics=state.metrics, selected=options.find(option=>option.query===metrics.active);
+ const result=metrics.result===null?'Selecione uma consulta para carregar os dados.':JSON.stringify(metrics.result,null,2);
+ return `<aside class="metrics-sidebar" aria-labelledby="metricsTitle"><div class="eyebrow">SANTA GROUP</div><h2 id="metricsTitle">Indicadores da API</h2><p class="metrics-description">Consultas da API para a cidade de Malta.</p><div class="metrics-options">${options.map(option=>`<button class="metric-option ${metrics.active===option.query?'active':''}" type="button" data-metric="${esc(option.query)}" aria-pressed="${metrics.active===option.query}"><span><strong>${esc(option.label)}</strong><code>${esc(option.path)}</code></span><small>${esc(option.hint)}</small></button>`).join('')}</div><section class="metric-output" aria-live="polite" aria-atomic="true"><div class="metric-output-head"><strong>${esc(selected?.label||'Resultado')}</strong>${metrics.loading?'<span>Carregando…</span>':''}</div>${metrics.error?`<p class="metric-error">${esc(metrics.error)}</p>`:`<pre>${esc(result)}</pre>`}</section><p class="metrics-security-note">O token fica no servidor; a API de origem usa HTTP, então a conexão até ela não é criptografada.</p><button class="btn ghost metrics-refresh" type="button" data-metric-refresh ${metrics.active?'':'disabled'}>${metrics.loading?'Consultando…':'Atualizar indicadores'}</button></aside>`;
 }
 function filteredRecords(){
  let a=[...state.entrants].sort((x,y)=>(y.first_access||'').localeCompare(x.first_access||''));
@@ -228,7 +230,20 @@ function bindDashboard(){
  bindRowActions();
  bindClearToday();
  document.querySelectorAll('[data-atab]').forEach(b=>b.onclick=()=>{state.adminTab=b.dataset.atab;render();$('#adminModal').classList.remove('hidden');});
+ document.querySelectorAll('[data-metric]').forEach(button=>button.addEventListener('click',()=>runMetricQuery(button.dataset.metric)));
+ $('[data-metric-refresh]')?.addEventListener('click',()=>state.metrics.active&&runMetricQuery(state.metrics.active));
  bindAdmin();
+}
+async function runMetricQuery(query){
+ state.metrics={active:query,loading:true,result:null,error:''};render();
+ try{
+  const response=await fetch(`/api/metrics?query=${encodeURIComponent(query)}`,{headers:{Authorization:`Bearer ${state.session.access_token}`,Accept:'application/json'},cache:'no-store'});
+  const payload=await response.json();
+  if(!response.ok)throw new Error(payload.error||`Falha HTTP ${response.status}`);
+  const data=payload.data;
+  state.metrics={active:query,loading:false,result:data?.periods?.today?.summary??data,error:''};
+ }catch(error){state.metrics={active:query,loading:false,result:null,error:error.message||'Não foi possível consultar a API.'};}
+ render();
 }
 function clearTodayModal(){
  return `<div class="modal-backdrop hidden" id="clearTodayModal" role="dialog" aria-modal="true" aria-labelledby="clearTodayTitle"><section class="confirm-panel"><div class="eyebrow">AÇÃO ADMINISTRATIVA</div><h2 id="clearTodayTitle">Limpar Entraram hoje</h2><p>Deseja realmente limpar os registros exibidos em Entraram hoje?</p><p class="muted small">Nenhum registro será excluído. Eles continuarão disponíveis na aba Histórico e a operação ficará registrada com seu usuário, data e hora (America/Sao_Paulo).</p><div id="clearTodayMsg" class="message" role="status"></div><div class="confirm-actions"><button id="clearTodayCancel" class="btn tiny ghost">Cancelar</button><button id="clearTodayConfirm" class="btn tiny red">Confirmar limpeza</button></div></section></div>`;
