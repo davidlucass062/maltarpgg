@@ -50,7 +50,7 @@ npm run dev
 ## 6. Cargos e permissões
 - Diretor WallStreet: administrador completo (gerencia cargos, cores, acessos, registros, mensagem e integração).
 - Lobo WallStreet, Resp WallStreet, Aux WallStreet e Resp Interação: leitura de dados.
-- O administrador atribui os cargos em **Administração → Equipe e cargos**.
+- O administrador atribui os cargos em **Administração → Equipe e cargos**. A conta precisa existir no site antes: a pessoa cria a conta com o e-mail desejado, confirma o cadastro e só então o cargo é atribuído pelo e-mail.
 - Um usuário sem cargo não visualiza a área operacional.
 
 O painel não é liberado por um botão público sem autenticação. Quando o Diretor já estiver autenticado, o botão **Administração** abre o painel diretamente.
