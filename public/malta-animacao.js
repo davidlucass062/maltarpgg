@@ -1,52 +1,56 @@
-/* Animação Malta RP: brasas, brilho no topo e efeitos de hover */
+/* Animação Malta RP: brasas dentro da caixa de aviso, brilho e efeitos de hover */
 (function () {
   if (typeof window === "undefined" || window.__maltaAnim) return;
   window.__maltaAnim = true;
 
   // Ajuste aqui
-  var QUANTIDADE = 60;          // número de brasas
+  var QUANTIDADE = 60;          // número máximo de brasas (reduzido conforme o tamanho da caixa)
   var VELOCIDADE = 1;           // 0.5 = lento, 2 = rápido
   var COR = "255, 60, 60";      // cor em RGB
+  var SELETOR = ".return-banner";
 
-  function iniciar() {
-    var reduzir = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+  function aplicarEstilos() {
+    if (document.getElementById("malta-anim-css")) return;
     var css = document.createElement("style");
+    css.id = "malta-anim-css";
     css.textContent =
       "button{transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}" +
       "button:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(" + COR + ",.35);filter:brightness(1.12)}" +
       "button:active{transform:translateY(0)}" +
       "tbody tr{transition:box-shadow .2s ease}" +
       "tbody tr:hover{box-shadow:inset 3px 0 0 rgb(" + COR + ")}" +
-      "#malta-brilho{position:fixed;top:-250px;left:50%;width:900px;height:500px;margin-left:-450px;" +
-      "pointer-events:none;z-index:9998;background:radial-gradient(ellipse,rgba(" + COR + ",.16),transparent 70%);" +
+      SELETOR + "{position:relative;overflow:hidden;isolation:isolate;transform:translateZ(0)}" +
+      SELETOR + ">*:not(.malta-brasas):not(.malta-brilho){position:relative;z-index:1}" +
+      ".malta-brasas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}" +
+      ".malta-brilho{position:absolute;inset:0;pointer-events:none;z-index:0;" +
+      "background:radial-gradient(ellipse at 50% -55%,rgba(" + COR + ",.24),transparent 70%);" +
       "animation:maltaPulso 5s ease-in-out infinite}" +
-      "#malta-brasas{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:9999}" +
-      "@keyframes maltaPulso{0%,100%{opacity:.4}50%{opacity:1}}" +
-      "@media (prefers-reduced-motion:reduce){#malta-brilho{animation:none}button:hover{transform:none}}";
+      "@keyframes maltaPulso{0%,100%{opacity:.45}50%{opacity:1}}" +
+      "@media (prefers-reduced-motion:reduce){.malta-brilho{animation:none}button:hover{transform:none}}";
     document.head.appendChild(css);
+  }
 
-    var brilho = document.createElement("div");
-    brilho.id = "malta-brilho";
-    document.body.appendChild(brilho);
+  function ativarCaixa(caixa) {
+    if (caixa.dataset.maltaAnim) return;
+    caixa.dataset.maltaAnim = "1";
 
-    if (reduzir) return;
+    var brilho = document.createElement("span");
+    brilho.className = "malta-brilho";
+    brilho.setAttribute("aria-hidden", "true");
+    caixa.insertBefore(brilho, caixa.firstChild);
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     var canvas = document.createElement("canvas");
-    canvas.id = "malta-brasas";
+    canvas.className = "malta-brasas";
     canvas.setAttribute("aria-hidden", "true");
-    document.body.appendChild(canvas);
-    var ctx = canvas.getContext("2d");
-    var L = 0, A = 0;
+    caixa.insertBefore(canvas, caixa.firstChild);
 
-    function ajustar() {
-      var r = window.devicePixelRatio || 1;
-      L = window.innerWidth;
-      A = window.innerHeight;
-      canvas.width = L * r;
-      canvas.height = A * r;
-      ctx.setTransform(r, 0, 0, r, 0, 0);
-    }
+    var ctx = canvas.getContext("2d");
+    var L = 0, A = 0, total = 0;
+    var brasas = [];
+    var anterior = performance.now();
+    var observador = typeof ResizeObserver !== "undefined" ? new ResizeObserver(ajustar) : null;
 
     function nova(noInicio) {
       return {
@@ -59,15 +63,30 @@
       };
     }
 
+    function ajustar() {
+      var r = window.devicePixelRatio || 1;
+      L = Math.max(1, caixa.clientWidth);
+      A = Math.max(1, caixa.clientHeight);
+      canvas.width = Math.round(L * r);
+      canvas.height = Math.round(A * r);
+      ctx.setTransform(r, 0, 0, r, 0, 0);
+
+      total = Math.max(12, Math.min(QUANTIDADE, Math.round((L * A) / 2600)));
+      while (brasas.length < total) brasas.push(nova(true));
+      if (brasas.length > total) brasas.length = total;
+    }
+
     ajustar();
     window.addEventListener("resize", ajustar);
+    if (observador) observador.observe(caixa);
 
-    var total = L < 700 ? Math.round(QUANTIDADE / 2) : QUANTIDADE;
-    var brasas = [];
-    for (var i = 0; i < total; i++) brasas.push(nova(true));
-
-    var anterior = performance.now();
     function quadro(agora) {
+      if (!canvas.isConnected) {
+        if (observador) observador.disconnect();
+        window.removeEventListener("resize", ajustar);
+        return;
+      }
+
       var passo = Math.min((agora - anterior) / 16.7, 3) * VELOCIDADE;
       anterior = agora;
       ctx.clearRect(0, 0, L, A);
@@ -93,6 +112,26 @@
       requestAnimationFrame(quadro);
     }
     requestAnimationFrame(quadro);
+  }
+
+  function varrer() {
+    document.querySelectorAll(SELETOR).forEach(ativarCaixa);
+  }
+
+  function iniciar() {
+    aplicarEstilos();
+    varrer();
+
+    // O painel re-renderiza o HTML a cada atualização de dados, então reativamos a caixa quando ela é recriada.
+    var pendente = false;
+    new MutationObserver(function () {
+      if (pendente) return;
+      pendente = true;
+      requestAnimationFrame(function () {
+        pendente = false;
+        varrer();
+      });
+    }).observe(document.body, { childList: true, subtree: true });
   }
 
   if (document.readyState === "complete") iniciar();
