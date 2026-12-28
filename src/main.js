@@ -212,7 +212,7 @@ function filteredRecords(){
 function rowView(x){
  const did=discordId(x.discord_id), returned=Boolean(x.returned_next_day||x.manual_returned_at);
  const returnLabel=x.manual_returned_at?'Iniciante retornado':x.returned_next_day?'Retornou':'Não voltou no dia seguinte';
- return `<tr><td class="mono">${esc(x.player_id||'—')}</td><td class="name ${returned?'name-returned':''}">${esc(x.player_name)}</td><td>${esc(x.city||'Malta')}</td><td class="mono">${fmt(x.first_access)}</td><td class="mono">${fmt(x.last_logout)}</td><td>${esc(x.played_yesterday||'—')}</td><td><span class="status ${returned?'good':'bad'}">${returnLabel}</span></td><td>${esc(x.spawn||'—')}</td><td>${esc(x.organization||'Sem organização')}</td><td><div class="actions"><button class="icon-btn" title="Copiar Discord" aria-label="Copiar Discord de ${esc(x.player_name)}" data-copy="${esc(x.discord_id||'')}">▢</button>${did?`<a class="icon-btn" title="${returned?'Abrir perfil Discord':'Abrir perfil Discord e marcar como retornado'}" aria-label="Abrir perfil Discord de ${esc(x.player_name)}${returned?'': ' e marcar iniciante como retornado'}" ${returned?'':`data-mark-return="${esc(x.id)}"`} target="_blank" rel="noopener noreferrer" href="https://discord.com/users/${did}">◉</a>`:'<span class="icon-btn disabled" aria-hidden="true">◉</span>'}</div></td></tr>`;
+ return `<tr><td class="mono">${esc(x.player_id||'—')}</td><td class="name ${returned?'name-returned':''}">${esc(x.player_name)}</td><td>${esc(x.city||'Malta')}</td><td class="mono">${fmt(x.first_access)}</td><td class="mono">${fmt(x.last_logout)}</td><td>${esc(x.played_yesterday||'—')}</td><td><span class="status ${returned?'good':'bad'}">${returnLabel}</span></td><td>${esc(x.spawn||'—')}</td><td>${esc(x.organization||'Sem organização')}</td><td><div class="actions"><button class="icon-btn" title="Copiar Discord" aria-label="Copiar Discord de ${esc(x.player_name)}" data-copy="${esc(x.discord_id||'')}">▢</button>${did?`<a class="icon-btn${returned?' is-returned':''}" title="${returned?'Abrir perfil Discord':'Abrir perfil Discord e marcar como retornado'}" aria-label="Abrir perfil Discord de ${esc(x.player_name)}${returned?'': ' e marcar iniciante como retornado'}" ${returned?'':`data-mark-return="${esc(x.id)}"`} target="_blank" rel="noopener noreferrer" href="https://discord.com/users/${did}">◉</a>`:'<span class="icon-btn disabled" aria-hidden="true">◉</span>'}</div></td></tr>`;
 }
 function fmt(v){if(!v)return '—';const d=new Date(v);return isNaN(d)?esc(v):d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
 function adminView(){
@@ -285,6 +285,27 @@ function bindRowActions(){
  document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{const d=discordId(b.dataset.copy);if(d){await navigator.clipboard.writeText(`<@${d}>`);b.textContent='✓';}});
  document.querySelectorAll('[data-mark-return]').forEach(link=>link.addEventListener('click',()=>{void markReturned(link.dataset.markReturn);}));
 }
+async function clearReturnMarks(ids){
+ const {error}=await supabase.from('entrants').update({manual_returned_at:null,manual_returned_by:null}).in('id',ids);
+ if(error){console.error('[v0] Falha ao desfazer marcações em massa:',error);return 0;}
+ for(const x of state.entrants){if(ids.includes(x.id)){x.manual_returned_at=null;x.manual_returned_by=null;}}
+ return ids.length;
+}
+async function undoSpreadReturn(clickedId,stamp,savedRows){
+ const spreadIds=savedRows.filter(x=>x.id!==clickedId&&x.manual_returned_at===stamp).map(x=>x.id);
+ if(!spreadIds.length||!hasAdmin())return 0;
+ return clearReturnMarks(spreadIds);
+}
+async function cleanBulkReturnMarks(){
+ if(!hasAdmin())return 0;
+ const groups=new Map();
+ for(const x of state.entrants){if(!x.manual_returned_at)continue;groups.set(x.manual_returned_at,[...(groups.get(x.manual_returned_at)||[]),x.id]);}
+ const ids=[...groups.values()].filter(g=>g.length>1).flat();
+ if(!ids.length)return 0;
+ const cleared=await clearReturnMarks(ids);
+ if(cleared)state.apiStatus=`Marcações em massa desfeitas · ${cleared} registro(s) voltaram para pendente`;
+ return cleared;
+}
 async function markReturned(id){
  const record=state.entrants.find(x=>x.id===id);
  if(!record||record.returned_next_day||record.manual_returned_at||markingReturns.has(id))return;
@@ -292,9 +313,14 @@ async function markReturned(id){
  try{
   const {error}=await supabase.rpc('mark_entrant_returned',{target_entrant_id:id});
   if(error)throw error;
-  record.manual_returned_at=new Date().toISOString();
-  record.manual_returned_by=state.session.user.id;
-  state.apiStatus=`${record.player_name} marcado como iniciante retornado`;
+  const {data:saved,error:readError}=await supabase.from('entrants').select('id,manual_returned_at,manual_returned_by').order('entered_on',{ascending:false}).limit(1000);
+  if(readError)throw readError;
+  const mine=(saved||[]).find(x=>x.id===id);
+  if(!mine?.manual_returned_at)throw new Error('O retorno não foi confirmado no banco.');
+  record.manual_returned_at=mine.manual_returned_at;
+  record.manual_returned_by=mine.manual_returned_by;
+  const reverted=await undoSpreadReturn(id,mine.manual_returned_at,saved||[]);
+  state.apiStatus=`${record.player_name} marcado como iniciante retornado${reverted?` · ${reverted} marcação(ões) em massa desfeita(s)`:''}`;
  }catch(error){
   console.error('[v0] Falha ao registrar retorno manual:',error);
   state.apiStatus='Não foi possível salvar o retorno. Tente novamente.';
@@ -326,6 +352,7 @@ async function loadData(showLoading=true){
  if(roles.error||ur.error||entrants.error||settings.error){console.error(roles.error,ur.error,entrants.error,settings.error);state.apiStatus='Erro ao carregar dados';}
  state.roles=roles.data||[];state.userRoles=ur.data||[];state.entrants=entrants.data||[];
  state.settings=Object.fromEntries((settings.data||[]).map(x=>[x.key,x.value]));
+ await cleanBulkReturnMarks();
  render();
 }
 async function syncApi(){
